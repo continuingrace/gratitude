@@ -1,5 +1,5 @@
 // 오늘의 감사 — 오프라인 캐시
-const CACHE = "gratitude-v1.2.0";
+const CACHE = "gratitude-v1.2.1";
 const APP = self.registration.scope + "index.html";
 const OPTIONAL = ["manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => {

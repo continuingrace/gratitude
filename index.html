@@ -317,7 +317,7 @@
 
   <!-- 상단 -->
   <header class="top">
-    <div class="brand"><h1>오늘의 감사</h1><small>gratitude</small><span class="app-version" aria-label="앱 버전 1.2.0">v1.2.0</span></div>
+    <div class="brand"><h1>오늘의 감사</h1><small>gratitude</small><span class="app-version" aria-label="앱 버전 1.2.1">v1.2.1</span></div>
     <button class="icon-btn" id="btn-menu" aria-label="설정">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>
     </button>
@@ -563,15 +563,57 @@
       }
       return feltPattern=ctx.createPattern(tile,"repeat");
     }
+    // The felt nib has a real irregular silhouette, independent of its ink grain.
+    let feltFrom=null, feltCarry=0, feltSeed=0, feltStroke=0;
+    function randomEdge(){
+      feltSeed=(Math.imul(feltSeed,1664525)+1013904223)>>>0;
+      return feltSeed/4294967296;
+    }
+    function feltNib(x,y,nx=0,ny=0){
+      const size=Math.min(1.2,penW*.22), half=penW/2;
+      const shift=(randomEdge()-.5)*size*1.2;
+      x+=nx*shift; y+=ny*shift;
+      const angle=randomEdge()*Math.PI*2;
+      const spread=(randomEdge()-.45)*size*.72;
+      for(let i=0;i<14;i++){
+        const a=angle+i*Math.PI/7;
+        const r=Math.max(.22,half+spread+(randomEdge()-.5)*size*1.48);
+        const px=x+Math.cos(a)*r, py=y+Math.sin(a)*r;
+        if(i===0)ctx.moveTo(px,py); else ctx.lineTo(px,py);
+      }
+      ctx.closePath();
+    }
+    function feltDraw(p,first=false,finish=false){
+      ctx.save();
+      ctx.globalCompositeOperation="source-over";
+      ctx.fillStyle=texture()||color;
+      ctx.beginPath();
+      if(first){
+        feltFrom=p; feltCarry=0;
+        feltSeed=(Math.imul(++feltStroke,2654435761)^Math.round(p.x*29+p.y*137))>>>0;
+        feltNib(p.x,p.y);
+      } else if(feltFrom) {
+        const dx=p.x-feltFrom.x, dy=p.y-feltFrom.y, dist=Math.hypot(dx,dy);
+        const step=Math.min(1.02,Math.max(.38,penW*.21));
+        if(dist>0){
+          const ux=dx/dist,uy=dy/dist;
+          let at=step-feltCarry;
+          for(;at<=dist;at+=step)feltNib(feltFrom.x+ux*at,feltFrom.y+uy*at,-uy,ux);
+          feltCarry=(feltCarry+dist)%step;
+        }
+        if(finish&&feltCarry>step*.35)feltNib(p.x,p.y);
+        feltFrom=p;
+      }
+      ctx.fill();
+      ctx.restore();
+    }
     function ink(path,fill){
-      const erasing=mode==="erase", felt=!erasing&&tip==="felt";
-      const width=erasing?ERASE_W:penW;
+      const erasing=mode==="erase", width=erasing?ERASE_W:penW;
       ctx.save();
       ctx.globalCompositeOperation=erasing?"destination-out":"source-over";
-      ctx.strokeStyle=ctx.fillStyle=felt?(texture()||color):color;
-      function paint(w){ ctx.beginPath(); ctx.lineWidth=w; path(w); if(fill)ctx.fill(); else ctx.stroke(); }
-      if(felt){ ctx.globalAlpha=.25; paint(width+Math.min(1.2,width*.26)); ctx.globalAlpha=1; }
-      paint(width);
+      ctx.strokeStyle=ctx.fillStyle=color;
+      ctx.beginPath(); ctx.lineWidth=width; path(width);
+      if(fill)ctx.fill(); else ctx.stroke();
       ctx.restore();
     }
     function blank(){ try{ const d=ctx.getImageData(0,0,cv.width,cv.height).data; for(let i=3;i<d.length;i+=4){ if(d[i]>8) return false; } return true; }catch(e){ return false; } }
@@ -591,9 +633,17 @@
       const m1={x:(a.x+b.x)/2,y:(a.y+b.y)/2}, m2={x:(b.x+c.x)/2,y:(b.y+c.y)/2};
       ink(()=>{ctx.moveTo(m1.x,m1.y);ctx.quadraticCurveTo(b.x,b.y,m2.x,m2.y);});
     }
-    function down(e){ e.preventDefault(); drawing=true; snap(); pts=[pt(e)]; dot(pts[0]); if(changed)changed(); }
-    function move(e){ if(!drawing)return; e.preventDefault(); const p=pt(e); pts.push(p); if(pts.length<3) lineTo(p); else seg(); }
-    function end(){ drawing=false; pts=[]; }
+    function down(e){ e.preventDefault(); drawing=true; snap(); pts=[pt(e)];
+      if(mode==="pen"&&tip==="felt")feltDraw(pts[0],true); else {feltFrom=null;dot(pts[0]);}
+      if(changed)changed();
+    }
+    function move(e){ if(!drawing)return; e.preventDefault(); const p=pt(e);
+      if(feltFrom){feltDraw(p);return;}
+      pts.push(p); if(pts.length<3) lineTo(p); else seg();
+    }
+    function end(e){ if(drawing&&feltFrom&&e.type==="pointerup")feltDraw(pt(e),false,true);
+      drawing=false; pts=[]; feltFrom=null;
+    }
     cv.addEventListener("pointerdown",down); cv.addEventListener("pointermove",move);
     cv.addEventListener("pointerup",end); cv.addEventListener("pointercancel",end);
     function clear(){ const r=cv.getBoundingClientRect(); ctx.globalCompositeOperation="source-over"; ctx.clearRect(0,0,r.width,r.height); history=[]; }
